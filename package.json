@@ -1,0 +1,1 @@
+{"name":"launchpad-halflife","version":"1.0.0","type":"module","description":"Solana launchpad survival study powered by CoinGecko API","scripts":{"start":"node server.js","collect":"node scripts/collect.mjs"},"engines":{"node":">=18"}}
