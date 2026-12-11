@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HalfLife — Solana Launchpad Survival Study</title>
+<meta name="description" content="How long does Solana launchpad liquidity actually live? A data story built on CoinGecko onchain data.">
+<style>
+:root{--bg:#0b0f14;--panel:#121922;--panel2:#17212d;--ink:#e8eef4;--mut:#93a5b5;--acc:#14f195;--acc2:#9945ff;--warn:#ffb454;--bad:#ff6b6b;--line:#22303f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:1120px;margin:0 auto;padding:28px 20px 60px}
+header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.logo{font-size:30px;font-weight:800;letter-spacing:-.5px}.logo span{color:var(--acc)}
+.tag{color:var(--mut);max-width:640px}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:4px 12px;color:var(--mut);font-size:13px}
+h1{font-size:clamp(30px,5vw,52px);line-height:1.08;letter-spacing:-1px;margin:34px 0 12px}
+h1 em{color:var(--acc);font-style:normal}
+.lede{font-size:19px;color:#c6d3df;max-width:820px}
+.grid{display:grid;gap:16px}.cards{grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin:26px 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+.card .big{font-size:38px;font-weight:800;letter-spacing:-1px}
+.card .lbl{color:var(--mut);font-size:14px}
+section{margin-top:38px}h2{font-size:26px;letter-spacing:-.5px;margin:0 0 6px}
+.sub{color:var(--mut);margin:0 0 16px;max-width:820px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:600}
+.bar{height:10px;background:var(--panel2);border-radius:6px;min-width:90px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc2),var(--acc))}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0}
+button,select{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 14px;font-size:15px;cursor:pointer}
+button:hover{border-color:var(--acc)}button.primary{background:var(--acc);color:#06281a;font-weight:700;border-color:var(--acc)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--mut);font-size:14px;margin-top:10px}
+.dot{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.two{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+ul.tight{margin:8px 0;padding-left:20px}li{margin:6px 0}
+.mut{color:var(--mut)}.small{font-size:13px;color:var(--mut)}
+a{color:var(--acc)}code{background:var(--panel2);padding:1px 6px;border-radius:6px;font-size:13px}
+footer{margin-top:48px;border-top:1px solid var(--line);padding-top:18px;color:var(--mut);font-size:14px}
+.finding{border-left:3px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0}
+.finding b{font-size:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div><div class="logo">Half<span>Life</span></div><div class="tag">Solana Launchpad Survival Study</div></div>
+  <div class="pill" id="snapshotPill">loading snapshot…</div>
+</header>
+
+<h1>Most launchpad liquidity dies young.<br><em>We measured how young.</em></h1>
+<p class="lede" id="lede">Loading the study…</p>
+
+<div class="grid cards" id="cards"></div>
+
+<section>
+  <h2>The survival curve</h2>
+  <p class="sub">Share of observable pools that still hold <b>real liquidity</b> at each age, by launchpad venue. Pick the bar for “real” — the story changes with the threshold, and that itself is a finding.</p>
+  <div class="controls">
+    <label class="mut">Real liquidity = reserve at least</label>
+    <select id="threshold">
+      <option value="1000">$1,000</option>
+      <option value="10000" selected>$10,000</option>
+      <option value="50000">$50,000</option>
+      <option value="100000">$100,000</option>
+    </select>
+    <button id="copyBrief" class="primary">Copy the brief (Markdown)</button>
+    <span class="small" id="copyMsg"></span>
+  </div>
+  <div class="panel"><div id="chart"></div><div class="legend" id="legend"></div></div>
+</section>
+
+<section>
+  <h2>Launchpad scoreboard</h2>
+  <p class="sub">Every venue in the sample, ranked by the share of its 30-day-plus pools still holding real liquidity. Sample sizes are shown — small samples are flagged, not hidden.</p>
+  <div class="panel"><table id="scoreboard"></table></div>
+</section>
+
+<section>
+  <h2>What the numbers mean</h2>
+  <div id="findings"></div>
+</section>
+
+<section class="grid two">
+  <div class="panel">
+    <h2>Old and still alive</h2>
+    <p class="sub">Pools older than 30 days with the deepest reserves in the sample.</p>
+    <table id="survivors"></table>
+  </div>
+  <div class="panel">
+    <h2>Old and hollow</h2>
+    <p class="sub">Pools older than 30 days that are still observable but hold almost nothing.</p>
+    <table id="hollow"></table>
+  </div>
+</section>
+
+<section>
+  <h2>Methodology — and its honest limits</h2>
+  <div class="panel" id="method"></div>
+</section>
+
+<section>
+  <h2>Evidence ledger</h2>
+  <p class="sub">Every number on this page traces to one of these sources. Re-run <code>node scripts/collect.mjs</code> to rebuild the snapshot from the same endpoints.</p>
+  <div class="panel"><table id="ledger"></table>
+  <p class="small" id="slotLine">Solana mainnet slot check: …</p></div>
+</section>
+
+<footer>
+  <p>Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a> (GeckoTerminal onchain data, network <code>solana</code>). Built for the CoinGecko × Superteam Long Tail hackathon, Analytics, Data &amp; Media track. Not financial advice — a measurement, with its limits stated.</p>
+</footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
