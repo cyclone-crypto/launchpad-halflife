@@ -16,11 +16,12 @@ const headers = { Accept: "application/json", ...(key ? { "x-cg-pro-api-key": ke
 console.log(key ? "mode: CoinGecko Pro onchain API" : "mode: public GeckoTerminal API");
 
 const pools = [];
+let failures = 0;
 for (const dex of DEXES) {
   for (let page = 1; page <= PAGES; page++) {
     const url = `${base}/networks/solana/dexes/${dex}/pools?page=${page}`;
     const res = await fetch(url, { headers });
-    if (!res.ok) { console.error(dex, page, res.status); continue; }
+    if (!res.ok) { failures++; console.error(dex, page, res.status); continue; }
     const data = await res.json();
     for (const p of data.data || []) {
       const a = p.attributes;
@@ -35,6 +36,10 @@ for (const dex of DEXES) {
     await new Promise((r) => setTimeout(r, 2200)); // stay under public rate limits
   }
 }
+// A partial snapshot (e.g. public-API 429s) must never replace a good one:
+// observed 19 Dec 2026, 44/80 pages rate-limited yet 592 pools overwrote 1,310.
+if (failures) { console.error(failures + " page(s) failed — existing snapshot left unchanged; rerun later or use a Pro key"); process.exit(1); }
+if (!pools.length) { console.error("no pools collected — existing snapshot left unchanged"); process.exit(1); }
 const snapshot = { collected_at: new Date().toISOString(), source: base, pools };
 writeFileSync(new URL("../public/snapshot.json", import.meta.url), JSON.stringify(snapshot));
 console.log("total pools", pools.length);
