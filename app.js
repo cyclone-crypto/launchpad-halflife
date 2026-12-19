@@ -12,6 +12,10 @@ const VENUE_NAMES = {
 const COLORS = ["#14f195", "#9945ff", "#ffb454", "#4cc9f0", "#ff6b6b", "#f72585", "#a3e635", "#facc15"];
 const fmt$ = (n) => n >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? "$" + (n / 1e3).toFixed(1) + "k" : "$" + Math.round(n);
 const pct = (n) => (n * 100).toFixed(1) + "%";
+// Pool/venue names come from the API (token names are attacker-controlled):
+// escape before any innerHTML interpolation.
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const venueName = (v) => esc(VENUE_NAMES[v] || v);
 const median = (xs) => { if (!xs.length) return 0; const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
 
 let SNAP = null, POOLS = [];
@@ -86,18 +90,18 @@ function render() {
       if (s === null || v.buckets[b.id].n < 10) return; // tiny buckets are in the table, not the chart
       const h = (H - padT - padB) * s;
       const x = gx + vi * barW, y = H - padB - h;
-      svg += `<rect x="${x}" y="${y}" width="${barW - 3}" height="${h}" rx="3" fill="${COLORS[venues.indexOf(v) % COLORS.length]}"><title>${VENUE_NAMES[v.venue] || v.venue}, ${b.label}: ${pct(s)} of ${v.buckets[b.id].n} pools ≥ ${fmt$(threshold)}</title></rect>`;
+      svg += `<rect x="${x}" y="${y}" width="${barW - 3}" height="${h}" rx="3" fill="${COLORS[venues.indexOf(v) % COLORS.length]}"><title>${venueName(v.venue)}, ${b.label}: ${pct(s)} of ${v.buckets[b.id].n} pools ≥ ${fmt$(threshold)}</title></rect>`;
     });
     svg += `<text x="${gx + groupW / 2 - 15}" y="${H - 10}" fill="#93a5b5" font-size="13" text-anchor="middle">${b.label}</text>`;
   });
   svg += "</svg>";
   document.getElementById("chart").innerHTML = svg;
   document.getElementById("legend").innerHTML = chartVenues.map((v) =>
-    `<span><span class="dot" style="background:${COLORS[venues.indexOf(v) % COLORS.length]}"></span>${VENUE_NAMES[v.venue] || v.venue} (n=${v.total})</span>`).join("");
+    `<span><span class="dot" style="background:${COLORS[venues.indexOf(v) % COLORS.length]}"></span>${venueName(v.venue)} (n=${v.total})</span>`).join("");
 
   document.getElementById("scoreboard").innerHTML =
     `<tr><th>Venue</th><th>Pools sampled</th><th>&lt;1d alive</th><th>1–7d alive</th><th>7–30d alive</th><th>30+d alive</th><th>30+d n</th><th>Median reserve</th></tr>` +
-    venues.map((v) => `<tr><td>${VENUE_NAMES[v.venue] || v.venue}${v.old < 20 ? ' <span class="small">(small old sample)</span>' : ""}</td><td>${v.total}</td>` +
+    venues.map((v) => `<tr><td>${venueName(v.venue)}${v.old < 20 ? ' <span class="small">(small old sample)</span>' : ""}</td><td>${v.total}</td>` +
       BUCKETS.map((b) => `<td>${v.buckets[b.id].share === null ? "—" : pct(v.buckets[b.id].share)}</td>`).join("") +
       `<td>${v.old}</td><td>${fmt$(v.medReserve)}</td></tr>`).join("");
 
@@ -106,20 +110,20 @@ function render() {
   if (young.share !== null && month.share !== null)
     findings.push([`Liquidity decays like a half-life.`, `Across all venues, ${pct(young.share)} of pools under a day old hold ≥ ${fmt$(threshold)}; by 30+ days it is ${pct(month.share)} — ${oldAlive} of ${totalOld.length} old pools. The median old pool holds ${fmt$(month.medReserve)}.`]);
   if (best && worst && best !== worst)
-    findings.push([`Where you launch changes the odds.`, `${VENUE_NAMES[best.venue] || best.venue} keeps ${pct(best.oldAliveShare)} of its 30+ day pools above ${fmt$(threshold)} (n=${best.old}); ${VENUE_NAMES[worst.venue] || worst.venue} keeps ${pct(worst.oldAliveShare)} (n=${worst.old}). Graduation venues inherit survivors, so read this as selection plus venue effect — the methodology says exactly how.`]);
+    findings.push([`Where you launch changes the odds.`, `${venueName(best.venue)} keeps ${pct(best.oldAliveShare)} of its 30+ day pools above ${fmt$(threshold)} (n=${best.old}); ${venueName(worst.venue)} keeps ${pct(worst.oldAliveShare)} (n=${worst.old}). Graduation venues inherit survivors, so read this as selection plus venue effect — the methodology says exactly how.`]);
   const hollowShare = totalOld.length ? totalOld.filter((p) => p.reserve < 1000).length / totalOld.length : 0;
   findings.push([`Most old pools are hollow, not dead.`, `${pct(hollowShare)} of 30+ day pools are still observable onchain yet hold under $1,000. They never formally die — they just stop mattering. Any "tokens launched" count that ignores reserve overstates the living market by roughly this share.`]);
   document.getElementById("findings").innerHTML = findings.map(([t, b]) => `<div class="finding"><b>${t}</b><div class="mut">${b}</div></div>`).join("");
 
   const oldPools = POOLS.filter((p) => ageDays(p, now) >= 30);
-  const row = (p) => `<tr><td>${p.name}</td><td>${VENUE_NAMES[p.dex] || p.dex}</td><td>${Math.floor(ageDays(p, now))}d</td><td>${fmt$(p.reserve)}</td><td>${fmt$(p.vol24)}</td></tr>`;
+  const row = (p) => `<tr><td>${esc(p.name)}</td><td>${venueName(p.dex)}</td><td>${Math.floor(ageDays(p, now))}d</td><td>${fmt$(p.reserve)}</td><td>${fmt$(p.vol24)}</td></tr>`;
   const head = `<tr><th>Pool</th><th>Venue</th><th>Age</th><th>Reserve</th><th>Vol 24h</th></tr>`;
   document.getElementById("survivors").innerHTML = head + [...oldPools].sort((a, b) => b.reserve - a.reserve).slice(0, 8).map(row).join("");
   document.getElementById("hollow").innerHTML = head + [...oldPools].sort((a, b) => a.reserve - b.reserve).slice(0, 8).map(row).join("");
 
   document.getElementById("method").innerHTML = `
     <ul class="tight">
-      <li><b>Sample:</b> ${POOLS.length.toLocaleString()} pools from ${venues.length} Solana launchpad venues, collected ${SNAP.collected_at.slice(0, 16).replace("T", " ")} UTC via CoinGecko's GeckoTerminal onchain API (<code>/networks/solana/dexes/{dex}/pools</code>, pages 1–10 per venue, sorted by 24h volume).</li>
+      <li><b>Sample:</b> ${POOLS.length.toLocaleString()} pools from ${venues.length} Solana launchpad venues, collected ${esc(SNAP.collected_at.slice(0, 16).replace("T", " "))} UTC via CoinGecko's GeckoTerminal onchain API (<code>/networks/solana/dexes/{dex}/pools</code>, pages 1–10 per venue, sorted by 24h volume).</li>
       <li><b>"Alive":</b> reserve ≥ the selected threshold (${fmt$(threshold)}). Reserve is the pool's USD liquidity reported by CoinGecko at snapshot time.</li>
       <li><b>Age:</b> snapshot time minus <code>pool_created_at</code>, bucketed &lt;1d / 1–7d / 7–30d / 30+d.</li>
       <li><b>Survivorship bias, stated plainly:</b> pools that vanished entirely are not observable, and volume-sorted sampling over-represents active pools. True cohort survival is therefore <i>lower</i> than these shares. What this study measures exactly is: among pools still observable at each age, how many hold real liquidity — an upper bound on survival.</li>
@@ -129,7 +133,7 @@ function render() {
 
   document.getElementById("ledger").innerHTML =
     `<tr><th>Fact</th><th>Source</th><th>When</th></tr>` +
-    venues.map((v) => `<tr><td>${VENUE_NAMES[v.venue] || v.venue}: ${v.total} pools, ages, reserves, volumes</td><td><code>api.geckoterminal.com/api/v2/networks/solana/dexes/${v.venue}/pools</code></td><td>${SNAP.collected_at.slice(0, 10)}</td></tr>`).join("") +
+    venues.map((v) => `<tr><td>${venueName(v.venue)}: ${v.total} pools, ages, reserves, volumes</td><td><code>api.geckoterminal.com/api/v2/networks/solana/dexes/${esc(v.venue)}/pools</code></td><td>${esc(SNAP.collected_at.slice(0, 10))}</td></tr>`).join("") +
     `<tr><td>Solana mainnet slot (liveness check)</td><td><code>api.mainnet-beta.solana.com getSlot</code></td><td>live</td></tr>`;
 
   window.__brief = buildBrief(threshold, venues, all, oldAlive, totalOld.length);
@@ -166,12 +170,27 @@ async function slotCheck() {
   } catch { document.getElementById("slotLine").textContent = "Solana mainnet slot check: RPC unreachable from this browser right now."; }
 }
 
-fetch("snapshot.json").then((r) => r.json()).then((snap) => {
+fetch("snapshot.json").then((r) => { if (!r.ok) throw new Error("snapshot.json HTTP " + r.status); return r.json(); }).then((snap) => {
   SNAP = snap; POOLS = snap.pools;
   render(); slotCheck();
   document.getElementById("threshold").addEventListener("change", render);
   document.getElementById("copyBrief").addEventListener("click", async () => {
-    await navigator.clipboard.writeText(window.__brief);
-    document.getElementById("copyMsg").textContent = "copied";
+    const msg = document.getElementById("copyMsg");
+    try {
+      await navigator.clipboard.writeText(window.__brief);
+      msg.textContent = "copied";
+    } catch {
+      // Clipboard API unavailable/denied (insecure context, permissions):
+      // fall back to a temporary textarea so the button still works.
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = window.__brief;
+        ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove();
+        msg.textContent = ok ? "copied" : "copy failed — clipboard unavailable";
+      } catch { msg.textContent = "copy failed — clipboard unavailable"; }
+    }
   });
 }).catch((e) => { document.getElementById("lede").textContent = "Snapshot failed to load: " + e.message; });
