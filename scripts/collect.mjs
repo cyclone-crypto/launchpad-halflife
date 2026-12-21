@@ -16,19 +16,30 @@ const headers = { Accept: "application/json", ...(key ? { "x-cg-pro-api-key": ke
 console.log(key ? "mode: CoinGecko Pro onchain API" : "mode: public GeckoTerminal API");
 
 const pools = [];
+const seen = new Set();
 let failures = 0;
 for (const dex of DEXES) {
   for (let page = 1; page <= PAGES; page++) {
     const url = `${base}/networks/solana/dexes/${dex}/pools?page=${page}`;
-    const res = await fetch(url, { headers });
-    if (!res.ok) { failures++; console.error(dex, page, res.status); continue; }
-    const data = await res.json();
-    for (const p of data.data || []) {
+    let data;
+    try {
+      const res = await fetch(url, { headers, signal: AbortSignal.timeout(30000) });
+      if (!res.ok) { failures++; console.error(dex, page, res.status); continue; }
+      data = await res.json();
+    } catch (e) { failures++; console.error(dex, page, e.message); continue; }
+    if (!Array.isArray(data.data)) { failures++; console.error(dex, page, "unexpected response shape"); continue; }
+    for (const p of data.data) {
       const a = p.attributes;
+      // Volume-sorted pages shift between requests: same pool can repeat.
+      if (!a.address || seen.has(a.address)) continue;
+      if (!Number.isFinite(Date.parse(a.pool_created_at))) continue;
+      seen.add(a.address);
+      const finiteOrNull = (v) => { const n = Number(v); return v != null && v !== "" && Number.isFinite(n) ? n : null; };
       pools.push({
         dex, name: a.name, address: a.address, created: a.pool_created_at,
-        reserve: Number(a.reserve_in_usd || 0), vol24: Number(a.volume_usd?.h24 || 0),
-        fdv: a.fdv_usd ? Number(a.fdv_usd) : null,
+        // Unknown reserve stays null — coercing it to $0 would fake a hollow pool.
+        reserve: finiteOrNull(a.reserve_in_usd), vol24: finiteOrNull(a.volume_usd?.h24),
+        fdv: finiteOrNull(a.fdv_usd),
         tx24: (a.transactions?.h24?.buys || 0) + (a.transactions?.h24?.sells || 0),
       });
     }
