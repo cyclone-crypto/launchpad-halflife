@@ -10,13 +10,15 @@ const VENUE_NAMES = {
   "moonit": "Moonit", "bags-fm": "Bags.fm",
 };
 const COLORS = ["#14f195", "#9945ff", "#ffb454", "#4cc9f0", "#ff6b6b", "#f72585", "#a3e635", "#facc15"];
-const fmt$ = (n) => n >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? "$" + (n / 1e3).toFixed(1) + "k" : "$" + Math.round(n);
+const fmt$ = (n) => !Number.isFinite(n) ? "—" : n >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? "$" + (n / 1e3).toFixed(1) + "k" : "$" + Math.round(n);
 const pct = (n) => (n * 100).toFixed(1) + "%";
 // Pool/venue names come from the API (token names are attacker-controlled):
 // escape before any innerHTML interpolation.
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const venueName = (v) => esc(VENUE_NAMES[v] || v);
-const median = (xs) => { if (!xs.length) return 0; const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+const median = (xs) => { const v = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+  if (!v.length) return 0; const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
 
 let SNAP = null, POOLS = [];
 
@@ -56,7 +58,8 @@ function stats(threshold) {
 function render() {
   const threshold = Number(document.getElementById("threshold").value);
   const { byVenue, all, now } = stats(threshold);
-  const venues = Object.values(byVenue).sort((a, b) => (b.oldAliveShare ?? -1) - (a.oldAliveShare ?? -1));
+  const venues = Object.values(byVenue).sort((a, b) =>
+    ((b.old >= 20) - (a.old >= 20)) || ((b.oldAliveShare ?? -1) - (a.oldAliveShare ?? -1)));
   const totalOld = POOLS.filter((p) => ageDays(p, now) >= 30);
   const oldAlive = totalOld.filter((p) => p.reserve >= threshold).length;
 
@@ -111,15 +114,16 @@ function render() {
     findings.push([`Liquidity decays like a half-life.`, `Across all venues, ${pct(young.share)} of pools under a day old hold ≥ ${fmt$(threshold)}; by 30+ days it is ${pct(month.share)} — ${oldAlive} of ${totalOld.length} old pools. The median old pool holds ${fmt$(month.medReserve)}.`]);
   if (best && worst && best !== worst)
     findings.push([`Where you launch changes the odds.`, `${venueName(best.venue)} keeps ${pct(best.oldAliveShare)} of its 30+ day pools above ${fmt$(threshold)} (n=${best.old}); ${venueName(worst.venue)} keeps ${pct(worst.oldAliveShare)} (n=${worst.old}). Graduation venues inherit survivors, so read this as selection plus venue effect — the methodology says exactly how.`]);
-  const hollowShare = totalOld.length ? totalOld.filter((p) => p.reserve < 1000).length / totalOld.length : 0;
-  findings.push([`Most old pools are hollow, not dead.`, `${pct(hollowShare)} of 30+ day pools are still observable onchain yet hold under $1,000. They never formally die — they just stop mattering. Any "tokens launched" count that ignores reserve overstates the living market by roughly this share.`]);
+  const knownOld = totalOld.filter((p) => Number.isFinite(p.reserve));
+  const hollowShare = knownOld.length ? knownOld.filter((p) => p.reserve < 1000).length / knownOld.length : 0;
+  if (knownOld.length) findings.push([`Most old pools are hollow, not dead.`, `${pct(hollowShare)} of 30+ day pools are still observable onchain yet hold under $1,000. They never formally die — they just stop mattering. Any "tokens launched" count that ignores reserve overstates the living market by roughly this share.`]);
   document.getElementById("findings").innerHTML = findings.map(([t, b]) => `<div class="finding"><b>${t}</b><div class="mut">${b}</div></div>`).join("");
 
   const oldPools = POOLS.filter((p) => ageDays(p, now) >= 30);
   const row = (p) => `<tr><td>${esc(p.name)}</td><td>${venueName(p.dex)}</td><td>${Math.floor(ageDays(p, now))}d</td><td>${fmt$(p.reserve)}</td><td>${fmt$(p.vol24)}</td></tr>`;
   const head = `<tr><th>Pool</th><th>Venue</th><th>Age</th><th>Reserve</th><th>Vol 24h</th></tr>`;
-  document.getElementById("survivors").innerHTML = head + [...oldPools].sort((a, b) => b.reserve - a.reserve).slice(0, 8).map(row).join("");
-  document.getElementById("hollow").innerHTML = head + [...oldPools].sort((a, b) => a.reserve - b.reserve).slice(0, 8).map(row).join("");
+  document.getElementById("survivors").innerHTML = head + [...oldPools].filter((p) => Number.isFinite(p.reserve)).sort((a, b) => b.reserve - a.reserve).slice(0, 8).map(row).join("");
+  document.getElementById("hollow").innerHTML = head + [...oldPools].filter((p) => Number.isFinite(p.reserve)).sort((a, b) => a.reserve - b.reserve).slice(0, 8).map(row).join("");
 
   document.getElementById("method").innerHTML = `
     <ul class="tight">
@@ -166,12 +170,15 @@ async function slotCheck() {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSlot" }),
     });
     const j = await r.json();
+    if (!Number.isFinite(j.result)) throw new Error("RPC error");
     document.getElementById("slotLine").textContent = `Solana mainnet slot check: live, slot ${j.result.toLocaleString()} at page load.`;
   } catch { document.getElementById("slotLine").textContent = "Solana mainnet slot check: RPC unreachable from this browser right now."; }
 }
 
 fetch("snapshot.json").then((r) => { if (!r.ok) throw new Error("snapshot.json HTTP " + r.status); return r.json(); }).then((snap) => {
-  SNAP = snap; POOLS = snap.pools;
+  SNAP = snap;
+  const snapNow = Date.parse(snap.collected_at);
+  POOLS = (snap.pools || []).filter((p) => { const c = Date.parse(p.created); return Number.isFinite(c) && c <= snapNow; });
   render(); slotCheck();
   document.getElementById("threshold").addEventListener("change", render);
   document.getElementById("copyBrief").addEventListener("click", async () => {
